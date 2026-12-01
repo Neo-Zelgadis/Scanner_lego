@@ -124,7 +124,7 @@ scanBtn.addEventListener('click', async function() {
       const res = await fetch('[https://api.brickognize.com/predict/](https://api.brickognize.com/predict/)', { method: 'POST', body: formData });
       const data = await res.json();
       if (data.items && data.items.length > 0) {
-        const item = data.items; addPiece(item, chosenColor);
+        const item = data.items[0]; addPiece(item, chosenColor);
         statusEl.textContent = "✅ " + item.name + " (" + chosenColor.name + ")";
       } else { statusEl.textContent = "❌ Pièce non reconnue. Réessaie."; }
     } catch (e) { statusEl.textContent = "⚠️ Erreur réseau avec l'API."; } finally { scanBtn.disabled = false; }
