@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scanner LEGO Pro (47 Couleurs)</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 0; padding: 15px; background: #f4f4f9; color: #333; }
+h1 { text-align: center; color: #d9232e; font-size: 1.4rem; margin-bottom: 10px; }
+.camera-box { position: relative; width: 100%; max-width: 400px; margin: 0 auto; border-radius: 12px; overflow: hidden; background: #000; }
+video { width: 100%; display: block; }
+.crosshair { position: absolute; top: 50%; left: 50%; width: 24px; height: 24px; border: 2px solid rgba(255,255,255,0.85); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 4px rgba(0,0,0,0.8); }
+.controls { text-align: center; margin: 15px 0; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.color-bar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; background: white; padding: 10px 12px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); max-width: 400px; }
+.color-dot { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #999; display: inline-block; flex-shrink: 0; }
+select { padding: 6px; border-radius: 6px; border: 1px solid #ccc; font-size: 0.9rem; max-width: 220px; }
+.lock-label { font-size: 0.85rem; display: flex; align-items: center; gap: 4px; cursor: pointer; background: #eef; padding: 4px 8px; border-radius: 6px; }
+.btn-group { display: flex; gap: 10px; }
+button { background: #006cb7; color: white; border: none; padding: 12px 20px; font-size: 1rem; border-radius: 8px; cursor: pointer; font-weight: bold; }
+button:disabled { background: #ccc; }
+.btn-export { background: #28a745; }
+.status { text-align: center; font-weight: bold; margin: 10px 0; min-height: 24px; font-size: 0.95rem; }
+.inventory { max-width: 500px; margin: 15px auto; background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+.item { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #eee; padding: 10px 0; }
+.item img { width: 50px; height: 50px; object-fit: contain; margin-right: 10px; }
+.item-info { flex-grow: 1; }
+.badge-color { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; background: #eee; padding: 2px 8px; border-radius: 12px; margin-top: 4px; }
+.item-actions button { padding: 5px 10px; font-size: 0.9rem; margin-left: 4px; }
+</style>
+</head>
+<body>
+<h1>🧱 Scanner LEGO (47 Couleurs)</h1>
+<div class="camera-box">
+<video id="video" autoplay playsinline></video>
+<div class="crosshair"></div>
+<canvas id="canvas" style="display:none;"></canvas>
+</div>
+<div class="controls">
+<div class="color-bar">
+<span class="color-dot" id="colorPreview"></span>
+<select id="colorSelect"></select>
+<label class="lock-label"><input type="checkbox" id="manualLock"> Manuel</label>
+</div>
+<div class="btn-group">
+<button id="scanBtn">📸 Scanner la pièce</button>
+<button id="exportBtn" class="btn-export">📥 CSV</button>
+</div>
+</div>
+<div class="status" id="status">Vise le centre de la pièce et scanne</div>
+<div class="inventory">
+<h2>Inventaire (<span id="totalCount">0</span>)</h2>
+<div id="list"></div>
+</div>
+<script>
+const video = document.getElementById('video'), canvas = document.getElementById('canvas'), scanBtn = document.getElementById('scanBtn'), exportBtn = document.getElementById('exportBtn'), statusEl = document.getElementById('status'), listEl = document.getElementById('list'), totalCountEl = document.getElementById('totalCount'), colorSelect = document.getElementById('colorSelect'), colorPreview = document.getElementById('colorPreview'), manualLock = document.getElementById('manualLock');
+const LEGO_COLORS = [
+{ id: 0, name: "Noir (Black)", hex: "#1B2A34", auto: true }, { id: 15, name: "Blanc (White)", hex: "#FFFFFF", auto: true },
+{ id: 71, name: "Gris Clair (Light Bluish Gray)", hex: "#A0A5A9", auto: true }, { id: 72, name: "Gris Foncé (Dark Bluish Gray)", hex: "#6C6E68", auto: true },
+{ id: 7, name: "Ancien Gris Clair (Light Gray)", hex: "#9BA19D", auto: false }, { id: 8, name: "Ancien Gris Foncé (Dark Gray)", hex: "#6D6E5C", auto: false },
+{ id: 4, name: "Rouge (Red)", hex: "#C91A09", auto: true }, { id: 320, name: "Rouge Foncé (Dark Red)", hex: "#720E0F", auto: true },
+{ id: 353, name: "Corail (Coral)", hex: "#FF698F", auto: true }, { id: 29, name: "Rose Vif (Bright Pink)", hex: "#E4ADC8", auto: true },
+{ id: 5, name: "Rose Foncé (Dark Pink)", hex: "#C870A0", auto: true }, { id: 26, name: "Magenta", hex: "#923978", auto: true },
+{ id: 85, name: "Violet Foncé (Dark Purple)", hex: "#3F3691", auto: true }, { id: 31, name: "Lavande (Lavender)", hex: "#E1D5ED", auto: true },
+{ id: 30, name: "Lavande Moyen (Medium Lavender)", hex: "#AC78BA", auto: true }, { id: 1, name: "Bleu (Blue)", hex: "#0055BF", auto: true },
+{ id: 272, name: "Bleu Foncé (Dark Blue)", hex: "#0A3463", auto: true }, { id: 73, name: "Bleu Moyen (Medium Blue)", hex: "#5A93DB", auto: true },
+{ id: 212, name: "Bleu Clair (Bright Light Blue)", hex: "#9FC3E9", auto: true }, { id: 321, name: "Azur Foncé (Dark Azure)", hex: "#078BC9", auto: true },
+{ id: 322, name: "Azur Moyen (Medium Azure)", hex: "#36AEBF", auto: true }, { id: 379, name: "Bleu Sable (Sand Blue)", hex: "#6074A1", auto: true },
+{ id: 2, name: "Vert (Green)", hex: "#237841", auto: true }, { id: 288, name: "Vert Foncé (Dark Green)", hex: "#184632", auto: true },
+{ id: 10, name: "Vert Vif (Bright Green)", hex: "#4B9F4A", auto: true }, { id: 27, name: "Vert Citron (Lime)", hex: "#BBE90B", auto: true },
+{ id: 326, name: "Vert Jaunâtre (Yellowish Green)", hex: "#DFEEA5", auto: true }, { id: 378, name: "Vert Sable (Sand Green)", hex: "#A0BCAC", auto: true },
+{ id: 158, name: "Vert Olive (Olive Green)", hex: "#9B9A5A", auto: true }, { id: 14, name: "Jaune (Yellow)", hex: "#F2CD37", auto: true },
+{ id: 226, name: "Jaune Clair (Bright Light Yellow)", hex: "#FFF03A", auto: true }, { id: 191, name: "Orange Jaunâtre (Bright Light Orange)", hex: "#F8BB3D", auto: true },
+{ id: 25, name: "Orange", hex: "#FE8A18", auto: true }, { id: 484, name: "Orange Foncé (Dark Orange)", hex: "#A95500", auto: true },
+{ id: 19, name: "Beige (Tan)", hex: "#E4CD9E", auto: true }, { id: 28, name: "Beige Foncé (Dark Tan)", hex: "#958A73", auto: true },
+{ id: 84, name: "Nougat Moyen (Medium Nougat)", hex: "#AA7D55", auto: true }, { id: 92, name: "Nougat (Flesh)", hex: "#D09168", auto: true },
+{ id: 6, name: "Marron (Reddish Brown)", hex: "#582A12", auto: true }, { id: 308, name: "Marron Foncé (Dark Brown)", hex: "#352100", auto: true },
+{ id: 297, name: "Or Nacré (Pearl Gold)", hex: "#AA7F2E", auto: false }, { id: 179, name: "Argent Plat (Flat Silver)", hex: "#898788", auto: false },
+{ id: 80, name: "Gris Métallisé (Metallic Silver)", hex: "#A5A9B4", auto: false }, { id: 47, name: "Transparent Incolore (Trans-Clear)", hex: "#FCFCFC", auto: false },
+{ id: 36, name: "Transparent Rouge (Trans-Red)", hex: "#C91A09", auto: false }, { id: 41, name: "Transparent Bleu Clair (Trans-Light Blue)", hex: "#AEE9EF", auto: false },
+{ id: 33, name: "Transparent Bleu Foncé (Trans-Dark Blue)", hex: "#0020A0", auto: false }, { id: 46, name: "Transparent Jaune (Trans-Yellow)", hex: "#F5CD2F", auto: false },
+{ id: 42, name: "Transparent Vert Fluo (Trans-Neon Green)", hex: "#F8F184", auto: false }, { id: 57, name: "Transparent Orange (Trans-Orange)", hex: "#F08F1C", auto: false },
+{ id: 40, name: "Transparent Noir/Fumé (Trans-Black)", hex: "#635F52", auto: false }
+];
+let inventory = JSON.parse(localStorage.getItem('legoInventoryV2')) || {};
+LEGO_COLORS.forEach(function(c) {
+  const opt = document.createElement('option'); opt.value = c.id; opt.textContent = c.name; colorSelect.appendChild(opt);
+});
+function updateColorPreview() {
+  const s = LEGO_COLORS.find(function(c) { return c.id == colorSelect.value; });
+  if (s) colorPreview.style.backgroundColor = s.hex;
+}
+colorSelect.addEventListener('change', function() {
+  updateColorPreview();
+  const s = LEGO_COLORS.find(function(c) { return c.id == colorSelect.value; });
+  if (s && !s.auto) manualLock.checked = true;
+});
+updateColorPreview();
+async function startCamera() {
+  try { video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+  catch (err) { statusEl.textContent = "Erreur caméra : " + err.message; }
+}
+function detectCenterColor(ctx, w, h) {
+  const d = ctx.getImageData(w/2 - 5, h/2 - 5, 10, 10).data; let r = 0, g = 0, b = 0, c = 0;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i+1]; b += d[i+2]; c++; }
+  r = Math.round(r/c); g = Math.round(g/c); b = Math.round(b/c);
+  let closest = LEGO_COLORS, min = Infinity;
+  LEGO_COLORS.filter(function(col) { return col.auto; }).forEach(function(col) {
+    const hex = col.hex.replace('#', '');
+    const dist = Math.sqrt(Math.pow(r - parseInt(hex.substring(0,2), 16), 2) + Math.pow(g - parseInt(hex.substring(2,4), 16), 2) + Math.pow(b - parseInt(hex.substring(4,6), 16), 2));
+    if (dist < min) { min = dist; closest = col; }
+  });
+  return closest;
+}
+scanBtn.addEventListener('click', async function() {
+  scanBtn.disabled = true; statusEl.textContent = "Analyse forme + couleur...";
+  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d'); ctx.drawImage(video, 0, 0);
+  let chosenColor;
+  if (manualLock.checked) { chosenColor = LEGO_COLORS.find(function(c) { return c.id == colorSelect.value; }); }
+  else { chosenColor = detectCenterColor(ctx, canvas.width, canvas.height); colorSelect.value = chosenColor.id; updateColorPreview(); }
+  canvas.toBlob(async function(blob) {
+    const formData = new FormData(); formData.append('query_image', blob, 'lego.jpg');
+    try {
+      const res = await fetch('https://brickognize.com', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (data.items && data.items.length > 0) {
+        const item = data.items; addPiece(item, chosenColor);
+        statusEl.textContent = "✅ " + item.name + " (" + chosenColor.name + ")";
+      } else { statusEl.textContent = "❌ Pièce non reconnue. Réessaie."; }
+    } catch (e) { statusEl.textContent = "⚠️ Erreur réseau avec l'API."; } finally { scanBtn.disabled = false; }
+  }, 'image/jpeg', 0.8);
+});
+function addPiece(item, colorObj) {
+  const key = item.id + "_" + colorObj.id;
+  if (inventory[key]) { inventory[key].qty += 1; }
+  else { inventory[key] = { key: key, id: item.id, name: item.name, img: item.img_url, colorId: colorObj.id, colorName: colorObj.name, colorHex: colorObj.hex, qty: 1 }; }
+  saveAndRender();
+}
+window.updateQty = function(key, delta) {
+  if (!inventory[key]) return;
+  inventory[key].qty += delta;
+  if (inventory[key].qty <= 0) delete inventory[key];
+  saveAndRender();
+};
+function saveAndRender() {
+  localStorage.setItem('legoInventoryV2', JSON.stringify(inventory)); listEl.innerHTML = ''; let total = 0;
+  Object.values(inventory).forEach(function(item) {
+    total += item.qty; const div = document.createElement('div'); div.className = 'item';
+    div.innerHTML = '<img src="' + item.img + '" alt="' + item.name + '"><div class="item-info"><strong>' + item.name + '</strong><br><small>Réf: ' + item.id + '</small><br><span class="badge-color"><span style="width:10px;height:10px;border-radius:50%;background:' + item.colorHex + ';display:inline-block;border:1px solid #999;"></span>' + item.colorName + '</span></div><div class="item-actions"><button onclick="updateQty(\'' + item.key + '\', -1)">-</button><span><strong>' + item.qty + '</strong></span><button onclick="updateQty(\'' + item.key + '\', 1)">+</button></div>';
+    listEl.appendChild(div);
+  });
+  totalCountEl.textContent = total;
+}
+exportBtn.addEventListener('click', function() {
+  let csv = "Part,Color,Quantity,Name\n";
+  Object.values(inventory).forEach(function(item) { csv += '"' + item.id + '",' + item.colorId + ',' + item.qty + ',"' + item.name.replace(/"/g, '""') + '"\n'; });
+  const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  link.download = "inventaire_lego_couleurs.csv"; link.click();
+});
+startCamera(); saveAndRender();
+</script>
+</body>
+</html>
