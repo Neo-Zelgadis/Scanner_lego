@@ -103,7 +103,7 @@ function detectCenterColor(ctx, w, h) {
   const d = ctx.getImageData(w/2 - 5, h/2 - 5, 10, 10).data; let r = 0, g = 0, b = 0, c = 0;
   for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i+1]; b += d[i+2]; c++; }
   r = Math.round(r/c); g = Math.round(g/c); b = Math.round(b/c);
-  let closest = LEGO_COLORS, min = Infinity;
+  let closest = LEGO_COLORS[0], min = Infinity;
   LEGO_COLORS.filter(function(col) { return col.auto; }).forEach(function(col) {
     const hex = col.hex.replace('#', '');
     const dist = Math.sqrt(Math.pow(r - parseInt(hex.substring(0,2), 16), 2) + Math.pow(g - parseInt(hex.substring(2,4), 16), 2) + Math.pow(b - parseInt(hex.substring(4,6), 16), 2));
@@ -121,13 +121,14 @@ scanBtn.addEventListener('click', async function() {
   canvas.toBlob(async function(blob) {
     const formData = new FormData(); formData.append('query_image', blob, 'lego.jpg');
     try {
-      const res = await fetch('[https://api.brickognize.com/predict/](https://api.brickognize.com/predict/)', { method: 'POST', body: formData });
+      const res = await fetch('https://api.brickognize.com/predict/', { method: 'POST', body: formData });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       if (data.items && data.items.length > 0) {
         const item = data.items[0]; addPiece(item, chosenColor);
         statusEl.textContent = "✅ " + item.name + " (" + chosenColor.name + ")";
       } else { statusEl.textContent = "❌ Pièce non reconnue. Réessaie."; }
-    } catch (e) { statusEl.textContent = "⚠️ Erreur réseau avec l'API."; } finally { scanBtn.disabled = false; }
+    } catch (e) { statusEl.textContent = "⚠️ Erreur réseau avec l'API (" + e.message + ")."; } finally { scanBtn.disabled = false; }
   }, 'image/jpeg', 0.8);
 });
 function addPiece(item, colorObj) {
@@ -160,6 +161,6 @@ exportBtn.addEventListener('click', function() {
 startCamera(); saveAndRender();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/eruda"></script>
-<script>eruda.init();</script>  
+<script>eruda.init();</script>
 </body>
 </html>
